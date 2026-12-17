@@ -81,7 +81,21 @@ jobs:
           cache: npm
 
       - name: Install FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        shell: bash
+        run: |
+          set -euo pipefail
+          if command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1; then
+            echo "FFmpeg is already available"
+          else
+            export DEBIAN_FRONTEND=noninteractive
+            if ! sudo apt-get install -y --no-install-recommends ffmpeg; then
+              echo "apt install from cached lists failed; refreshing package lists"
+              sudo apt-get update -qq
+              sudo apt-get install -y --no-install-recommends ffmpeg
+            fi
+          fi
+          ffmpeg -version
+          ffprobe -version
 
       - name: Install dependencies
         run: |
