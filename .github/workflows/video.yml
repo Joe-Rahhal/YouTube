@@ -60,7 +60,6 @@ jobs:
     timeout-minutes: 30
     env:
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-      GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
       YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
       YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
       YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
@@ -120,7 +119,7 @@ jobs:
             exit 1
           fi
 
-          for name in GROQ_API_KEY GOOGLE_SERVICE_ACCOUNT_JSON; do
+          for name in GROQ_API_KEY; do
             if [[ -z "${!name:-}" ]]; then
               echo "$name secret is missing." >&2
               exit 1

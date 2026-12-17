@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import base64
 import json
 import os
 import re
@@ -40,7 +39,6 @@ CONFIG_TYPES = {
 ENV_OVERRIDES = {
     "default_duration_seconds": "DEFAULT_DURATION_SECONDS",
     "groq_model": "GROQ_MODEL",
-    "tts_language_code": "TTS_LANGUAGE_CODE",
     "tts_voice": "TTS_VOICE",
 }
 
@@ -273,66 +271,36 @@ def probe_audio_duration(path: Path) -> float:
 
 
 def synthesize_audio(content: dict[str, Any], config: dict[str, Any], build_dir: Path, duration: int) -> None:
-    service_account_json = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()
-    if not service_account_json:
-        raise PipelineError("GOOGLE_SERVICE_ACCOUNT_JSON is missing")
-
-    import requests
-    from google.auth.transport.requests import AuthorizedSession
-    from google.oauth2 import service_account
+    voice = str(config.get("tts_voice", "")).strip()
+    if not voice:
+        raise PipelineError("tts_voice is missing")
 
     try:
-        service_account_info = json.loads(service_account_json)
-    except json.JSONDecodeError as exc:
-        raise PipelineError("GOOGLE_SERVICE_ACCOUNT_JSON is not valid JSON") from exc
+        import edge_tts
+    except ImportError as exc:
+        raise PipelineError("edge-tts is not installed; check requirements.txt") from exc
 
-    credentials = service_account.Credentials.from_service_account_info(
-        service_account_info,
-        scopes=["https://www.googleapis.com/auth/cloud-platform"],
-    )
-    session = AuthorizedSession(credentials)
     audio_dir = build_dir / "audio"
     audio_dir.mkdir(parents=True, exist_ok=True)
 
-    url = "https://texttospeech.googleapis.com/v1/text:synthesize"
     total_audio = 0.0
     for index, scene in enumerate(content["scenes"], start=1):
-        ssml = f"<speak>{escape(scene['narration'])}</speak>"
-        payload = {
-            "input": {"ssml": ssml},
-            "voice": {
-                "languageCode": config["tts_language_code"],
-                "name": config["tts_voice"],
-            },
-            "audioConfig": {
-                "audioEncoding": "MP3",
-                "speakingRate": 1.0,
-                "pitch": 0,
-            },
-        }
-
-        audio_bytes: bytes | None = None
+        audio_path = audio_dir / f"scene_{index:02d}.mp3"
         for attempt in range(3):
             try:
-                response = session.post(url, json=payload, timeout=60)
-                if response.status_code in (429, 500, 502, 503, 504):
-                    delay = min(2**attempt, 8)
-                    print(f"TTS returned {response.status_code}; retrying in {delay}s", flush=True)
-                    time.sleep(delay)
-                    continue
-                response.raise_for_status()
-                audio_bytes = base64.b64decode(response.json()["audioContent"])
+                communicate = edge_tts.Communicate(scene["narration"], voice)
+                communicate.save_sync(str(audio_path))
                 break
             except Exception as exc:  # noqa: BLE001 - retried below
                 if attempt == 2:
-                    raise PipelineError(f"Google TTS failed for scene {index}: {exc}") from exc
-                time.sleep(min(2**attempt, 8))
+                    raise PipelineError(f"Edge TTS failed for scene {index}: {exc}") from exc
+                delay = min(2**attempt, 8)
+                print(f"Edge TTS failed for scene {index}; retrying in {delay}s", flush=True)
+                time.sleep(delay)
 
-        if audio_bytes is None:
-            raise PipelineError(f"Google TTS produced no audio for scene {index}")
+        if not audio_path.exists() or audio_path.stat().st_size == 0:
+            raise PipelineError(f"Edge TTS produced no audio for scene {index}")
 
-        audio_path = audio_dir / f"scene_{index:02d}.mp3"
-        audio_path.write_bytes(audio_bytes)
         audio_seconds = probe_audio_duration(audio_path)
         scene["audio_file"] = f"audio/{audio_path.name}"
         scene["audio_seconds"] = round(audio_seconds, 3)
@@ -603,7 +571,7 @@ def run_pipeline(args: argparse.Namespace) -> None:
     content = generate_content(config, duration)
     write_json(build_dir / "content.json", content)
 
-    print("Synthesizing narration with Google Cloud TTS", flush=True)
+    print(f"Synthesizing narration with edge-tts voice {config['tts_voice']}", flush=True)
     synthesize_audio(content, config, build_dir, duration)
     write_json(build_dir / "timed_content.json", content)
 

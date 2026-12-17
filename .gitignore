@@ -6,3 +6,4 @@ node_modules/
 snapshots/
 .env
 *.log
+secrets.txt

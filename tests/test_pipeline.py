@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -118,6 +119,35 @@ class CompositionTests(unittest.TestCase):
         self.assertIn('src="audio/scene_01.mp3"', html)
         self.assertIn("Why ice floats", html)
         self.assertNotIn("{{", html)
+
+
+class TtsTests(unittest.TestCase):
+    def test_edge_tts_needs_no_google_credentials(self):
+        calls: list[tuple[str, str]] = []
+
+        class FakeCommunicate:
+            def __init__(self, text: str, voice: str):
+                calls.append((text, voice))
+
+            def save_sync(self, path: str) -> None:
+                Path(path).write_bytes(b"fake mp3")
+
+        fake_module = types.ModuleType("edge_tts")
+        fake_module.Communicate = FakeCommunicate
+        config = viralforge.load_config(ROOT / "config.json")
+
+        with tempfile.TemporaryDirectory() as directory:
+            build_dir = Path(directory)
+            content = viralforge.normalize_content(VALID_CONTENT, config)
+            with patch.dict(sys.modules, {"edge_tts": fake_module}):
+                with patch.dict(os.environ, {}, clear=True):
+                    with patch.object(viralforge, "probe_audio_duration", return_value=12.5):
+                        viralforge.synthesize_audio(content, config, build_dir, 55)
+
+            self.assertEqual(len(calls), 4)
+            self.assertEqual(calls[0][1], "en-US-GuyNeural")
+            self.assertTrue((build_dir / "audio" / "scene_01.mp3").exists())
+            self.assertAlmostEqual(content["video_duration_seconds"], 55.0)
 
 
 class UtilityTests(unittest.TestCase):
