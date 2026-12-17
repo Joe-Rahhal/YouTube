@@ -13,6 +13,7 @@ Everything runs in GitHub Actions. There is no local processing step.
 | Python syntax and unit tests | Implemented; run in the `Static checks` job on every push and pull request |
 | Groq → edge-tts → render → validation pipeline | One dry run passed validation before the visual rewrite; the new animation has not been rendered in Actions yet |
 | Visual system | Generated test composition with timed silent audio passes `npx givemotion check` with 0 errors and 0 warnings offline; this is not a full render proof |
+| Blank-frame regression | Found and fixed a CSS override that collapsed scenes off-frame; offline snapshots now contain visible artwork at every sampled time |
 | YouTube upload | Implemented; **not yet proven end-to-end** because it needs OAuth credentials |
 | Daily unattended publishing | Disabled until `PUBLISH_ENABLED=true`; not yet tested |
 
@@ -32,7 +33,7 @@ Each scene is now a choreographed motion graphic, not a static slide:
 
 Groq supplies `visual_focus`, `visual_steps`, `visual_left`, and `visual_right`, so the drawing follows the script instead of using generic placeholders. Rendering uses `--motion-blur auto` to avoid strobing during transitions.
 
-The offline `givemotion check` uses a generated test composition with timed silent audio. It proves the composition is syntactically valid, timed, and choreographed, but it does not prove the final MP4 looks good. Watch the next Actions artifact before any upload test.
+The offline `givemotion check` uses a generated test composition with timed silent audio. It proves the composition is syntactically valid, timed, and choreographed. I also used `givemotion inspect` and offline snapshot pixel counts to catch a blank-frame regression where a CSS override collapsed the scenes off-frame. None of that proves the final MP4 looks good. Watch the next Actions artifact before any upload test.
 
 ## Setup
 

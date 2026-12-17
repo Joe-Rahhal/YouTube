@@ -124,6 +124,12 @@ class ContentTests(unittest.TestCase):
 
 
 class CompositionTests(unittest.TestCase):
+    def test_scene_stays_full_frame(self):
+        template = (ROOT / "templates" / "whiteboard.html").read_text(encoding="utf-8")
+        self.assertIn("position: absolute;", template)
+        self.assertIn("inset: 0;", template)
+        self.assertNotIn("  .scene {\n    position: relative;", template)
+
     def test_composition_has_all_scenes_and_no_placeholders(self):
         with tempfile.TemporaryDirectory() as directory:
             build_dir = Path(directory)
