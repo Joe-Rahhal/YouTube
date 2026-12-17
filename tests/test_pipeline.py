@@ -82,6 +82,28 @@ class ContentTests(unittest.TestCase):
         self.assertEqual(content["topic"], "Why ice floats")
         self.assertEqual(len(content["scenes"]), 4)
         self.assertEqual(content["scenes"][-1]["visual_kind"], "payoff")
+        self.assertEqual(content["scenes"][0]["visual_focus"], "Water freezes")
+        self.assertEqual(len(content["scenes"][1]["visual_steps"]), 3)
+
+    def test_explicit_visual_fields_are_kept(self):
+        scenes = [dict(scene) for scene in VALID_CONTENT["scenes"]]
+        scenes[2].update(
+            {
+                "visual_left": "gas",
+                "visual_right": "solid",
+                "visual_focus": "farther apart",
+                "visual_steps": "cool|lock|space",
+            }
+        )
+        content = viralforge.normalize_content(
+            dict(VALID_CONTENT, scenes=scenes),
+            viralforge.load_config(ROOT / "config.json"),
+        )
+        scene = content["scenes"][2]
+        self.assertEqual(scene["visual_left"], "gas")
+        self.assertEqual(scene["visual_right"], "solid")
+        self.assertEqual(scene["visual_steps"], ["cool", "lock", "space"])
+        self.assertEqual(scene["visual_focus"], "farther apart")
 
     def test_unknown_visual_kind_is_rejected(self):
         scenes = [dict(scene) for scene in VALID_CONTENT["scenes"]]
@@ -116,8 +138,15 @@ class CompositionTests(unittest.TestCase):
         self.assertIn('data-height="1920"', html)
         self.assertIn('data-fps="30"', html)
         self.assertIn('data-duration="12.000"', html)
+        self.assertIn('data-duration="12.400"', html)
+        self.assertIn('data-start="0.400"', html)
         self.assertIn('src="audio/scene_01.mp3"', html)
         self.assertIn("Why ice floats", html)
+        self.assertIn("gm.timeline('#s1')", html)
+        self.assertIn("gm.camera('#s1'", html)
+        self.assertIn('id="s1-halo"', html)
+        self.assertIn('data-sketch="1.45"', html)
+        self.assertIn("data-sketch-mark=\"underline\"", html)
         self.assertNotIn("{{", html)
 
 

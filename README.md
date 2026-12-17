@@ -11,11 +11,28 @@ Everything runs in GitHub Actions. There is no local processing step.
 | Area | Status |
 |---|---|
 | Python syntax and unit tests | Implemented; run in the `Static checks` job on every push and pull request |
-| Groq → edge-tts → render → validation pipeline | Implemented; **not yet proven end-to-end** because it needs a Groq key and an Actions dry run |
+| Groq → edge-tts → render → validation pipeline | One dry run passed validation before the visual rewrite; the new animation has not been rendered in Actions yet |
+| Visual system | Generated test composition with timed silent audio passes `npx givemotion check` with 0 errors and 0 warnings offline; this is not a full render proof |
 | YouTube upload | Implemented; **not yet proven end-to-end** because it needs OAuth credentials |
 | Daily unattended publishing | Disabled until `PUBLISH_ENABLED=true`; not yet tested |
 
-Do not enable the schedule until a manual private upload has succeeded and you have watched the uploaded video.
+Do not enable the schedule until a new dry run has been watched, a manual private upload has succeeded, and you have watched the uploaded video.
+
+## Visual system
+
+Each scene is now a choreographed motion graphic, not a static slide:
+
+- hand-drawn outlines and hatching that draw in sequence;
+- moving stickmen with walking arms and legs;
+- scene-specific motion for hook, process, cause, compare, diagram, and payoff beats;
+- a slow camera route with motivated pans and small pushes;
+- `push-left` transitions between scenes;
+- word highlight marks tied to the narration's key phrase;
+- ambient particles and a breathing halo so holds are never frozen.
+
+Groq supplies `visual_focus`, `visual_steps`, `visual_left`, and `visual_right`, so the drawing follows the script instead of using generic placeholders. Rendering uses `--motion-blur auto` to avoid strobing during transitions.
+
+The offline `givemotion check` uses a generated test composition with timed silent audio. It proves the composition is syntactically valid, timed, and choreographed, but it does not prove the final MP4 looks good. Watch the next Actions artifact before any upload test.
 
 ## Setup
 
