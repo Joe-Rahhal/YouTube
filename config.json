@@ -1,0 +1,16 @@
+{
+  "default_duration_seconds": 55,
+  "groq_model": "openai/gpt-oss-120b",
+  "tts_language_code": "en-US",
+  "tts_voice": "en-US-Neural2-D",
+  "scene_padding_seconds": 0.35,
+  "duration_tolerance_seconds": 3,
+  "max_extra_seconds_per_scene": 2,
+  "min_scenes": 4,
+  "max_scenes": 6,
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "privacy": "private",
+  "category_id": "28"
+}

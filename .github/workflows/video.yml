@@ -1,0 +1,208 @@
+name: ViralForge
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: "Upload the verified video to YouTube"
+        type: boolean
+        default: false
+      privacy:
+        description: "Upload privacy status"
+        type: choice
+        options:
+          - private
+          - unlisted
+          - public
+        default: private
+      duration:
+        description: "Target duration in seconds (blank uses repository variable or 55)"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: viralforge-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    name: Static checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Compile sources
+        run: python -m compileall -q src tests
+
+      - name: Run tests
+        run: python -m unittest discover -s tests -v
+
+  video:
+    name: Generate and verify video
+    needs: checks
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+      YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+      YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+      YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+      DEFAULT_DURATION_SECONDS: ${{ vars.DEFAULT_DURATION_SECONDS || '55' }}
+      GROQ_MODEL: ${{ vars.VIDEO_MODEL || '' }}
+      TTS_VOICE: ${{ vars.TTS_VOICE || '' }}
+      UPLOAD_PRIVACY: ${{ vars.UPLOAD_PRIVACY || 'private' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Install dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          npm ci
+
+      - name: Install givemotion browser
+        run: npx givemotion install
+
+      - name: Resolve run settings
+        id: settings
+        shell: bash
+        env:
+          INPUT_UPLOAD: ${{ github.event_name == 'workflow_dispatch' && inputs.upload || '' }}
+          INPUT_PRIVACY: ${{ github.event_name == 'workflow_dispatch' && inputs.privacy || '' }}
+          INPUT_DURATION: ${{ github.event_name == 'workflow_dispatch' && inputs.duration || '' }}
+          PUBLISH_ENABLED: ${{ vars.PUBLISH_ENABLED || 'false' }}
+        run: |
+          set -euo pipefail
+          duration="${INPUT_DURATION:-${DEFAULT_DURATION_SECONDS}}"
+          privacy="${INPUT_PRIVACY:-${UPLOAD_PRIVACY}}"
+          upload="false"
+
+          if [[ "${{ github.event_name }}" == "schedule" ]]; then
+            privacy="${UPLOAD_PRIVACY}"
+            if [[ "$PUBLISH_ENABLED" == "true" ]]; then
+              upload="true"
+            fi
+          else
+            upload="${INPUT_UPLOAD:-false}"
+          fi
+
+          if [[ "$upload" == "true" && "$privacy" == "public" && "$PUBLISH_ENABLED" != "true" ]]; then
+            echo "PUBLISH_ENABLED must be true before a public upload." >&2
+            exit 1
+          fi
+
+          for name in GROQ_API_KEY GOOGLE_SERVICE_ACCOUNT_JSON; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "$name secret is missing." >&2
+              exit 1
+            fi
+          done
+
+          if [[ "$upload" == "true" ]]; then
+            for name in YOUTUBE_CLIENT_ID YOUTUBE_CLIENT_SECRET YOUTUBE_REFRESH_TOKEN; do
+              if [[ -z "${!name:-}" ]]; then
+                echo "$name secret is missing." >&2
+                exit 1
+              fi
+            done
+          fi
+
+          echo "duration=$duration" >> "$GITHUB_OUTPUT"
+          echo "privacy=$privacy" >> "$GITHUB_OUTPUT"
+          echo "upload=$upload" >> "$GITHUB_OUTPUT"
+
+      - name: Generate and verify video
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(
+            run
+            --config config.json
+            --duration "${{ steps.settings.outputs.duration }}"
+            --privacy "${{ steps.settings.outputs.privacy }}"
+          )
+          if [[ "${{ steps.settings.outputs.upload }}" == "true" ]]; then
+            args+=(--upload)
+          fi
+          python src/viralforge.py "${args[@]}"
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          lines = ["### ViralForge run", ""]
+          content = Path("build/timed_content.json")
+          if content.exists():
+              data = json.loads(content.read_text(encoding="utf-8"))
+              lines += [f"Topic: {data.get('topic', 'unknown')}", ""]
+          validation = Path("build/validation.json")
+          if validation.exists():
+              report = json.loads(validation.read_text(encoding="utf-8"))
+              lines += [
+                  "Validation: " + ("passed" if report.get("ok") else "failed"),
+                  f"Duration: {report.get('duration_seconds')}s",
+                  f"Resolution: {report.get('width')}x{report.get('height')}",
+                  f"Frames per second: {report.get('fps')}",
+                  "",
+              ]
+              for failure in report.get("failures", []):
+                  lines.append(f"- {failure}")
+          upload = Path("build/upload.json")
+          if upload.exists():
+              data = json.loads(upload.read_text(encoding="utf-8"))
+              lines += [f"Uploaded video: {data.get('url', 'unknown')}", ""]
+          if not (validation.exists() or upload.exists()):
+              lines.append("No validation report was produced. See the run logs.")
+          with Path(__import__("os").environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as handle:
+              handle.write("\n".join(lines) + "\n")
+          PY
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: viralforge-${{ github.run_id }}
+          path: |
+            build/content.json
+            build/timed_content.json
+            build/video.html
+            build/givemotion_check.txt
+            build/validation.json
+            build/upload.json
+            build/video.mp4
+            snapshots/sheet.png
+          if-no-files-found: warn
+          retention-days: 7

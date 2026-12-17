@@ -1,0 +1,9 @@
+{
+  "name": "viralforge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Automated science Shorts generator",
+  "devDependencies": {
+    "givemotion": "0.1.8"
+  }
+}

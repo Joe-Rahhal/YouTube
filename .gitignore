@@ -1,0 +1,8 @@
+roadmap.md
+__pycache__/
+*.py[cod]
+build/
+node_modules/
+snapshots/
+.env
+*.log
