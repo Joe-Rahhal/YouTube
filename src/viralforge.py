@@ -147,6 +147,9 @@ def normalize_content(raw: Any, config: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(item, dict):
             raise ValueError(f"scene {index} must be an object")
         narration = clean_text(item.get("narration"), f"scene {index} narration", 400)
+        tts_text = clean_text(
+            item.get("tts_text", narration), f"scene {index} tts_text", 400
+        )
         label = clean_text(item.get("label"), f"scene {index} label", 40)
         kind = item.get("visual_kind", "diagram")
         if kind not in VISUAL_KINDS:
@@ -159,6 +162,7 @@ def normalize_content(raw: Any, config: dict[str, Any]) -> dict[str, Any]:
             {
                 "number": index,
                 "narration": narration,
+                "tts_text": tts_text,
                 "label": label,
                 "visual_kind": kind,
                 "visual_focus": focus,
@@ -195,6 +199,8 @@ def call_groq(config: dict[str, Any], duration: int, repair_note: str | None = N
         "You write short science explainer scripts for YouTube Shorts. "
         "Return only one JSON object. No markdown, no prose outside JSON. "
         "The narration must be accurate, engaging, spoken-word English, and safe for a general audience. "
+        "In tts_text, respell hard science words exactly how an English speaker would say them, for example 'DNA' as 'D N A', 'pH' as 'P H', 'H2O' as 'H two O', and 'CO2' as 'C O two'. "
+        "Do not use SSML, IPA, brackets, or pronunciations in parentheses. "
         "Every scene must include concrete visual instructions that can be drawn as moving diagrams. "
         "Do not mention subtitles, captions, or on-screen text instructions."
     )
@@ -203,6 +209,7 @@ def call_groq(config: dict[str, Any], duration: int, repair_note: str | None = N
         "scenes": [
             {
                 "narration": "one or two spoken sentences, maximum 400 characters",
+                "tts_text": "same sentence as narration, respelled only where English TTS would mispronounce a word; use plain English spelling, no SSML, no phonetic brackets, maximum 400 characters",
                 "label": "short on-screen phrase, maximum 40 characters",
                 "visual_kind": "one of hook, walk, cause, compare, diagram, payoff",
                 "visual_focus": "one key word or short phrase from the narration to highlight, maximum 30 characters",
@@ -329,7 +336,7 @@ def synthesize_audio(content: dict[str, Any], config: dict[str, Any], build_dir:
         audio_path = audio_dir / f"scene_{index:02d}.mp3"
         for attempt in range(3):
             try:
-                communicate = edge_tts.Communicate(scene["narration"], voice)
+                communicate = edge_tts.Communicate(scene["tts_text"], voice)
                 communicate.save_sync(str(audio_path))
                 break
             except Exception as exc:  # noqa: BLE001 - retried below
@@ -428,15 +435,23 @@ def _hook_visual(prefix: str, scene: dict[str, Any]) -> str:
     return f"""
       <svg class="board" viewBox="0 0 1000 1400" data-sketch="1.45" aria-hidden="true">
         {_particles(prefix)}
-        <path id="{prefix}-ground" class="ink ground" d="M70 1240 C 300 1210, 700 1258, 930 1225"></path>
-        <g class="rays">
-          <path id="{prefix}-ray0" class="warm" d="M360 380 L205 235"></path>
-          <path id="{prefix}-ray1" class="warm" d="M520 300 L520 125"></path>
-          <path id="{prefix}-ray2" class="warm" d="M680 380 L835 235"></path>
+        <path id="{prefix}-ground" class="ink ground" d="M70 1220 C 300 1190, 700 1238, 930 1205"></path>
+        <g transform="translate(500 610)">
+          <g id="{prefix}-question-mark">
+            {_svg_text(f"{prefix}-q", "?", 0, 0, 330, "question")}
+          </g>
         </g>
-        {_svg_text(f"{prefix}-q", "?", 520, 640, 330, "question")}
-        {_svg_text(f"{prefix}-focus", focus, 520, 820, 66, "focus")}
-        {_person(prefix, 250, 1110)}
+        <g class="rays">
+          <path id="{prefix}-ray0" class="warm" d="M330 360 L210 260"></path>
+          <path id="{prefix}-ray1" class="warm" d="M500 300 L500 170"></path>
+          <path id="{prefix}-ray2" class="warm" d="M670 360 L790 260"></path>
+        </g>
+        <g transform="translate(500 950)">
+          <rect class="fill-blue callout-fill" x="-360" y="-96" width="720" height="192" rx="52" data-sketch-fill="cross"></rect>
+          <rect id="{prefix}-focus-box" class="ink callout" x="-360" y="-96" width="720" height="192" rx="52"></rect>
+          {_svg_text(f"{prefix}-focus", focus, 0, 38, 88, "focus")}
+        </g>
+        {_person(prefix, 250, 1130)}
       </svg>
     """
 
@@ -450,33 +465,36 @@ def _walk_visual(prefix: str, scene: dict[str, Any]) -> str:
         <path id="{prefix}-route" class="accent route" d="M180 1080 C 250 940, 380 920, 500 750 C 620 590, 720 560, 820 420"></path>
     """
     for index, (x, y) in enumerate(stops):
+        label_x = min(max(x, 190), 810)
+        label_y = y + (150 if index < 2 else -125)
         markup += f"""
         <g transform="translate({x} {y})">
-          <circle class="fill-blue" cx="0" cy="0" r="74" data-sketch-fill="cross"></circle>
-          <circle id="{prefix}-stop{index}" class="ink stop" cx="0" cy="0" r="74"></circle>
+          <circle class="fill-blue" cx="0" cy="0" r="86" data-sketch-fill="cross"></circle>
+          <circle id="{prefix}-stop{index}" class="ink stop" cx="0" cy="0" r="86"></circle>
+          {_svg_text(f"{prefix}-stepnum{index}", str(index + 1), 0, 24, 58, "step-num")}
         </g>
+        {_svg_text(f"{prefix}-step{index}", steps[index], label_x, label_y, 58, "small")}
         """
-    for index, (x, y) in enumerate(stops):
-        label_x = x
-        label_y = y + 135 if index < 2 else y - 110
-        markup += _svg_text(f"{prefix}-step{index}", steps[index], label_x, label_y, 52, "small")
     markup += f"""
         <g id="{prefix}-dot">
-          <circle class="fill-orange" cx="0" cy="0" r="42" data-sketch-fill="solid"></circle>
-          <circle class="warm" cx="0" cy="0" r="42"></circle>
+          <circle class="fill-orange" cx="0" cy="0" r="44" data-sketch-fill="solid"></circle>
+          <circle class="warm" cx="0" cy="0" r="44"></circle>
         </g>
+        <path id="{prefix}-arrival" class="good arrival" d="M770 360 L820 420 L890 340"></path>
       </svg>
     """
     return markup
 
 
 def _cause_visual(prefix: str, scene: dict[str, Any]) -> str:
-    positions = [(150, 1080), (330, 940), (510, 800), (690, 660)]
+    positions = [(150, 1040), (350, 900), (550, 760), (750, 620)]
     markup = f"""
       <svg class="board" viewBox="0 0 1000 1400" data-sketch="1.45" aria-hidden="true">
         {_particles(prefix)}
-        <path id="{prefix}-floor" class="ink ground" d="M80 1180 C 340 1160, 680 1190, 930 1165"></path>
-        <path id="{prefix}-wave" class="accent pulse-line" d="M720 620 C 810 560, 890 490, 930 380"></path>
+        <path id="{prefix}-floor" class="ink ground" d="M70 1180 C 330 1160, 680 1190, 940 1165"></path>
+        <path id="{prefix}-chain" class="accent chain" d="M150 980 C 260 900, 290 860, 350 840 C 470 780, 480 730, 550 700 C 650 650, 680 600, 750 560"></path>
+        {_svg_text(f"{prefix}-cause-label", "CAUSE", 150, 1250, 56, "tag")}
+        {_svg_text(f"{prefix}-effect-label", "EFFECT", 800, 500, 56, "tag")}
     """
     for index, (x, y) in enumerate(positions):
         color = "fill-orange" if index == 0 else "fill-blue"
@@ -489,8 +507,12 @@ def _cause_visual(prefix: str, scene: dict[str, Any]) -> str:
           </g>
         </g>
         """
-    markup += _svg_text(f"{prefix}-focus", scene["visual_focus"], 520, 1300, 64, "focus")
-    markup += "</svg>"
+    markup += f"""
+        <path id="{prefix}-push" class="warm push" d="M220 970 L300 930 M285 920 L305 932 L292 948"></path>
+        <path id="{prefix}-wave" class="good wave" d="M790 570 C 860 520, 910 450, 940 360"></path>
+        {_svg_text(f"{prefix}-focus", scene["visual_focus"], 500, 1330, 68, "focus")}
+      </svg>
+    """
     return markup
 
 
@@ -498,45 +520,45 @@ def _compare_visual(prefix: str, scene: dict[str, Any]) -> str:
     left = scene["visual_left"]
     right = scene["visual_right"]
     left_dots = "".join(
-        f'<circle class="ink-dot" cx="{150 + (index % 2) * 150}" cy="{520 + (index // 2) * 170}" r="20"></circle>'
+        f'<circle class="ink-dot" cx="{170 + (index % 2) * 140}" cy="{540 + (index // 2) * 150}" r="22"></circle>'
         for index in range(6)
     )
     right_dots = "".join(
-        f'<circle class="ink-dot" cx="{590 + (index % 4) * 70}" cy="{560 + (index // 4) * 85}" r="14"></circle>'
+        f'<circle class="ink-dot" cx="{580 + (index % 4) * 70}" cy="{560 + (index // 4) * 80}" r="14"></circle>'
         for index in range(16)
     )
     return f"""
       <svg class="board" viewBox="0 0 1000 1400" data-sketch="1.45" aria-hidden="true">
         {_particles(prefix)}
-        <path id="{prefix}-divider" class="ink divider" d="M500 250 L500 1210"></path>
+        <path id="{prefix}-divider" class="ink divider" d="M500 300 L500 1190"></path>
         <g id="{prefix}-left-card">
-          <rect class="fill-blue card-fill" x="95" y="380" width="370" height="620" rx="28" data-sketch-fill="cross"></rect>
-          <rect id="{prefix}-left-outline" class="ink card" x="95" y="380" width="370" height="620" rx="28"></rect>
+          <rect class="fill-blue card-fill" x="80" y="400" width="360" height="600" rx="36" data-sketch-fill="cross"></rect>
+          <rect id="{prefix}-left-outline" class="ink card" x="80" y="400" width="360" height="600" rx="36"></rect>
           <g id="{prefix}-left-icon">{left_dots}</g>
+          {_svg_text(f"{prefix}-left-label", left, 260, 1080, 58, "small")}
         </g>
         <g id="{prefix}-right-card">
-          <rect class="fill-orange card-fill" x="535" y="480" width="370" height="620" rx="28" data-sketch-fill="cross"></rect>
-          <rect id="{prefix}-right-outline" class="warm card" x="535" y="480" width="370" height="620" rx="28"></rect>
+          <rect class="fill-orange card-fill" x="560" y="480" width="360" height="600" rx="36" data-sketch-fill="cross"></rect>
+          <rect id="{prefix}-right-outline" class="warm card" x="560" y="480" width="360" height="600" rx="36"></rect>
           <g id="{prefix}-right-icon">{right_dots}</g>
+          {_svg_text(f"{prefix}-right-label", right, 740, 1160, 58, "small")}
         </g>
-        {_svg_text(f"{prefix}-left-label", left, 280, 1120, 50, "small")}
-        {_svg_text(f"{prefix}-right-label", right, 720, 1210, 50, "small")}
-        <g transform="translate(500 300)">
+        <g transform="translate(500 350)">
           <g id="{prefix}-pointer">
-            <path class="warm" d="M0 0 L0 120 M-24 86 L0 124 L24 86"></path>
+            <path class="warm pointer" d="M-80 0 L80 0 M50 -28 L82 0 L50 28"></path>
           </g>
         </g>
-        {_svg_text(f"{prefix}-focus", scene["visual_focus"], 500, 200, 56, "focus")}
+        {_svg_text(f"{prefix}-focus", scene["visual_focus"], 500, 200, 68, "focus")}
       </svg>
     """
 
 
 def _diagram_visual(prefix: str, scene: dict[str, Any]) -> str:
     steps = scene["visual_steps"]
-    nodes = [(230, 420), (770, 420), (500, 1130)]
+    nodes = [(220, 420), (780, 420), (500, 1130)]
     links = [
-        "M500 700 C 430 620, 320 520, 230 420",
-        "M500 700 C 570 620, 680 520, 770 420",
+        "M500 700 C 430 620, 320 520, 220 420",
+        "M500 700 C 570 620, 680 520, 780 420",
         "M500 700 L500 1130",
     ]
     markup = f"""
@@ -545,26 +567,30 @@ def _diagram_visual(prefix: str, scene: dict[str, Any]) -> str:
     """
     for index, link in enumerate(links):
         markup += f'<path id="{prefix}-link{index}" class="accent link" d="{link}"></path>'
+        arrow_x, arrow_y, arrow_rot = [(270, 500, -58), (730, 500, 58), (500, 1030, 0)][index]
+        markup += f"""
+        <g transform="translate({arrow_x} {arrow_y}) rotate({arrow_rot})">
+          <path id="{prefix}-arrow{index}" class="warm arrow-head" d="M-26 -20 L0 0 L-26 20"></path>
+        </g>
+        """
     markup += f"""
-        <circle class="fill-blue center-fill" cx="500" cy="700" r="110" data-sketch-fill="cross"></circle>
-        <circle id="{prefix}-center" class="ink center" cx="500" cy="700" r="110"></circle>
+        <circle class="fill-blue center-fill" cx="500" cy="700" r="122" data-sketch-fill="cross"></circle>
+        <circle id="{prefix}-center" class="ink center" cx="500" cy="700" r="122"></circle>
+        {_svg_text(f"{prefix}-center-label", "WHY", 500, 730, 68, "focus")}
     """
     for index, (x, y) in enumerate(nodes):
         fill_class = "fill-orange" if index == 1 else "fill-blue"
         markup += f"""
         <g transform="translate({x} {y})">
-          <circle class="{fill_class}" cx="0" cy="0" r="76" data-sketch-fill="cross"></circle>
-          <circle id="{prefix}-node{index}" class="ink node" cx="0" cy="0" r="76"></circle>
+          <circle class="{fill_class}" cx="0" cy="0" r="92" data-sketch-fill="cross"></circle>
+          <circle id="{prefix}-node{index}" class="ink node" cx="0" cy="0" r="92"></circle>
         </g>
+        {_svg_text(f"{prefix}-step{index}", steps[index], x, y - 135 if index < 2 else y + 150, 58, "small")}
         """
-    for index, (x, y) in enumerate(nodes):
-        label_y = y - 120 if index < 2 else y + 140
-        markup += _svg_text(f"{prefix}-step{index}", steps[index], x, label_y, 48, "small")
     markup += f"""
-        <g id="{prefix}-spark0"><circle class="warm" cx="0" cy="0" r="22"></circle></g>
-        <g id="{prefix}-spark1"><circle class="accent" cx="0" cy="0" r="22"></circle></g>
-        <g id="{prefix}-spark2"><circle class="green-line" cx="0" cy="0" r="22"></circle></g>
-        {_svg_text(f"{prefix}-focus", scene["visual_focus"], 500, 1320, 58, "focus")}
+        <g id="{prefix}-spark0"><circle class="warm" cx="0" cy="0" r="24"></circle></g>
+        <g id="{prefix}-spark1"><circle class="accent" cx="0" cy="0" r="24"></circle></g>
+        <g id="{prefix}-spark2"><circle class="green-line" cx="0" cy="0" r="24"></circle></g>
       </svg>
     """
     return markup
@@ -580,28 +606,18 @@ def _payoff_visual(prefix: str, scene: dict[str, Any]) -> str:
     return f"""
       <svg class="board" viewBox="0 0 1000 1400" data-sketch="1.45" aria-hidden="true">
         {_particles(prefix)}
-        <circle class="fill-blue result-fill" cx="500" cy="700" r="230" data-sketch-fill="cross"></circle>
-        <circle id="{prefix}-result" class="ink result" cx="500" cy="700" r="230"></circle>
+        <circle class="fill-blue result-fill" cx="500" cy="660" r="240" data-sketch-fill="cross"></circle>
+        <circle id="{prefix}-result" class="ink result" cx="500" cy="660" r="240"></circle>
         <g class="burst-lines">{rays}</g>
-        <path id="{prefix}-check" class="good check" d="M365 710 L470 820 L650 580"></path>
-        {_person(prefix, 170, 1220)}
-        {_svg_text(f"{prefix}-focus", scene["visual_focus"], 610, 1160, 62, "focus")}
+        <path id="{prefix}-check" class="good check" d="M370 670 L470 780 L650 540"></path>
+        <g transform="translate(500 1090)">
+          <rect class="fill-orange answer-fill" x="-400" y="-100" width="800" height="200" rx="56" data-sketch-fill="cross"></rect>
+          <rect id="{prefix}-answer-box" class="warm answer" x="-400" y="-100" width="800" height="200" rx="56"></rect>
+          {_svg_text(f"{prefix}-focus", scene["visual_focus"], 0, 34, 80, "focus")}
+        </g>
+        {_person(prefix, 190, 1300)}
       </svg>
     """
-
-
-def _visual_html(kind: str, scene: dict[str, Any], prefix: str) -> str:
-    if kind == "hook":
-        return _hook_visual(prefix, scene)
-    if kind == "walk":
-        return _walk_visual(prefix, scene)
-    if kind == "cause":
-        return _cause_visual(prefix, scene)
-    if kind == "compare":
-        return _compare_visual(prefix, scene)
-    if kind == "diagram":
-        return _diagram_visual(prefix, scene)
-    return _payoff_visual(prefix, scene)
 
 
 def _particle_script(prefix: str) -> str:
@@ -622,40 +638,58 @@ def _particle_script(prefix: str) -> str:
     )
 
 
+def _visual_html(kind: str, scene: dict[str, Any], prefix: str) -> str:
+    if kind == "hook":
+        return _hook_visual(prefix, scene)
+    if kind == "walk":
+        return _walk_visual(prefix, scene)
+    if kind == "cause":
+        return _cause_visual(prefix, scene)
+    if kind == "compare":
+        return _compare_visual(prefix, scene)
+    if kind == "diagram":
+        return _diagram_visual(prefix, scene)
+    return _payoff_visual(prefix, scene)
+
+
 def _scene_script(index: int, scene: dict[str, Any]) -> str:
     prefix = f"s{index}"
-    t0 = 0.0
     duration = float(scene["duration"])
     kind = scene["visual_kind"]
 
     if kind == "hook":
         body = f"""
     draw(tl, '#{prefix}-ground', T + 0.0, 0.7);
-    write(tl, '#{prefix}-q', T + 0.15, 0.75);
-    popIn(tl, '#{prefix}-q', T + 0.9, 0.5);
-    ['#{prefix}-ray0', '#{prefix}-ray1', '#{prefix}-ray2'].forEach((sel, i) => draw(tl, sel, T + 0.85 + i * 0.12, 0.45));
+    write(tl, '#{prefix}-q', T + 0.15, 0.7);
+    popIn(tl, '#{prefix}-question-mark', T + 0.85, 0.55);
+    ['#{prefix}-ray0', '#{prefix}-ray1', '#{prefix}-ray2'].forEach((sel, i) => draw(tl, sel, T + 0.9 + i * 0.12, 0.45));
     tl.fromTo('#{prefix}-person', {{ x: -170, opacity: 0 }}, {{ x: 0, opacity: 1, duration: 1.2, ease: 'expo.out' }}, T + 0.6);
     tl.to('#{prefix}-arm', {{ rotate: 30, duration: 0.38, repeat: 3, yoyo: true, ease: 'sine.inOut' }}, T + 1.9);
-    write(tl, '#{prefix}-focus', T + 1.35, 0.6);
-    tl.to('#{prefix}-q', {{ y: -18, scale: 1.06, duration: d * 0.55, ease: 'sine.inOut' }}, T + 1.2);
+    draw(tl, '#{prefix}-focus-box', T + 1.35, 0.8);
+    write(tl, '#{prefix}-focus', T + 1.55, 0.6);
+    tl.to('#{prefix}-question-mark', {{ y: -18, scale: 1.06, duration: d * 0.55, ease: 'sine.inOut' }}, T + 1.2);
 """
     elif kind == "walk":
         body = f"""
     draw(tl, '#{prefix}-route', T + 0.1, 1.25);
-    [0, 1, 2].forEach(i => popIn(tl, `#{prefix}-stop${{i}}`, T + 0.5 + i * 0.52, 0.42));
-    [0, 1, 2].forEach(i => write(tl, `#{prefix}-step${{i}}`, T + 0.9 + i * 0.52, 0.55));
+    [0, 1, 2].forEach(i => popIn(tl, `#{prefix}-stop${{i}}`, T + 0.5 + i * 0.85, 0.42));
+    [0, 1, 2].forEach(i => write(tl, `#{prefix}-step${{i}}`, T + 0.85 + i * 0.85, 0.5));
+    [0, 1, 2].forEach(i => write(tl, `#{prefix}-stepnum${{i}}`, T + 0.75 + i * 0.85, 0.35));
     tl.fromTo('#{prefix}-dot', {{ opacity: 0, scale: 0.4 }}, {{ opacity: 1, scale: 1, duration: 0.32, ease: 'back.out(2)' }}, T + 0.6);
     gm.path.travel('#{prefix}-dot', '#{prefix}-route', {{ stops: [[T + 0.7, 0], [T + d * 0.72, 1]], ease: 'in-out-cubic' }});
-    tl.to('#{prefix}-dot', {{ scale: 1.25, duration: 0.25, repeat: 3, yoyo: true, ease: 'sine.inOut' }}, T + d * 0.72);
+    draw(tl, '#{prefix}-arrival', T + d * 0.72, 0.5);
 """
     elif kind == "cause":
         body = f"""
     draw(tl, '#{prefix}-floor', T + 0.0, 0.7);
     [0, 1, 2, 3].forEach(i => draw(tl, `#{prefix}-dom${{i}}-outline`, T + 0.3 + i * 0.24, 0.45));
-    [0, 1, 2, 3].forEach(i => tl.fromTo(`#{prefix}-dom${{i}}`, {{ rotate: 0, x: 0 }}, {{ rotate: 68, x: 58, duration: 0.46, ease: 'back.out(1.5)' }}, T + 1.2 + i * 0.3));
-    draw(tl, '#{prefix}-wave', T + 2.5, 0.7);
-    write(tl, '#{prefix}-focus', T + 2.2, 0.6);
-    tl.to('#{prefix}-wave', {{ opacity: 0.35, x: 24, duration: 1.2, repeat: -1, yoyo: true, ease: 'sine.inOut' }}, T + 3.3);
+    write(tl, '#{prefix}-cause-label', T + 0.5, 0.4);
+    [0, 1, 2, 3].forEach(i => tl.fromTo(`#{prefix}-dom${{i}}`, {{ rotate: 0, x: 0 }}, {{ rotate: 68, x: 58, duration: 0.46, ease: 'back.out(1.5)' }}, T + 1.2 + i * 0.4));
+    draw(tl, '#{prefix}-push', T + 0.8, 0.5);
+    draw(tl, '#{prefix}-chain', T + 1.1, 1.2);
+    draw(tl, '#{prefix}-wave', T + 2.9, 0.7);
+    write(tl, '#{prefix}-effect-label', T + 3.0, 0.4);
+    write(tl, '#{prefix}-focus', T + 2.4, 0.6);
 """
     elif kind == "compare":
         body = f"""
@@ -665,23 +699,25 @@ def _scene_script(index: int, scene: dict[str, Any]) -> str:
     draw(tl, '#{prefix}-left-outline', T + 0.75, 0.8);
     draw(tl, '#{prefix}-right-outline', T + 0.85, 0.8);
     popIn(tl, '#{prefix}-left-icon', T + 1.2, 0.5);
-    popIn(tl, '#{prefix}-right-icon', T + 1.35, 0.5);
-    write(tl, '#{prefix}-left-label', T + 1.5, 0.55);
+    popIn(tl, '#{prefix}-right-icon', T + 1.55, 0.5);
+    write(tl, '#{prefix}-left-label', T + 1.25, 0.55);
     write(tl, '#{prefix}-right-label', T + 1.65, 0.55);
-    tl.to('#{prefix}-pointer', {{ rotate: 18, duration: 0.45, repeat: 3, yoyo: true, ease: 'sine.inOut' }}, T + 2.1);
+    tl.fromTo('#{prefix}-pointer', {{ x: -90, opacity: 0 }}, {{ x: 0, opacity: 1, duration: 0.6, ease: 'expo.out' }}, T + 2.1);
+    tl.to('#{prefix}-pointer', {{ x: 90, duration: 1.0, ease: 'in-out-sine' }}, T + 2.8);
     write(tl, '#{prefix}-focus', T + 2.35, 0.6);
 """
     elif kind == "diagram":
         body = f"""
-    [0, 1, 2].forEach(i => draw(tl, `#{prefix}-link${{i}}`, T + 0.35 + i * 0.3, 0.75));
+    [0, 1, 2].forEach(i => draw(tl, `#{prefix}-link${{i}}`, T + 0.35 + i * 0.35, 0.8));
+    [0, 1, 2].forEach(i => popIn(tl, `#{prefix}-arrow${{i}}`, T + 0.9 + i * 0.35, 0.35));
     popIn(tl, '#{prefix}-center', T + 0.2, 0.6);
-    [0, 1, 2].forEach(i => popIn(tl, `#{prefix}-node${{i}}`, T + 0.75 + i * 0.32, 0.45));
-    [0, 1, 2].forEach(i => write(tl, `#{prefix}-step${{i}}`, T + 1.1 + i * 0.32, 0.5));
-    gm.path.travel('#{prefix}-spark0', '#{prefix}-link0', {{ stops: [[T + 1.0, 0], [T + d * 0.62, 1]], ease: 'in-out-cubic' }});
-    gm.path.travel('#{prefix}-spark1', '#{prefix}-link1', {{ stops: [[T + 1.2, 0], [T + d * 0.66, 1]], ease: 'in-out-cubic' }});
-    gm.path.travel('#{prefix}-spark2', '#{prefix}-link2', {{ stops: [[T + 1.4, 0], [T + d * 0.7, 1]], ease: 'in-out-cubic' }});
+    write(tl, '#{prefix}-center-label', T + 0.5, 0.45);
+    [0, 1, 2].forEach(i => popIn(tl, `#{prefix}-node${{i}}`, T + 1.0 + i * 0.6, 0.5));
+    [0, 1, 2].forEach(i => write(tl, `#{prefix}-step${{i}}`, T + 1.35 + i * 0.6, 0.5));
+    gm.path.travel('#{prefix}-spark0', '#{prefix}-link0', {{ stops: [[T + 1.3, 0], [T + d * 0.62, 1]], ease: 'in-out-cubic' }});
+    gm.path.travel('#{prefix}-spark1', '#{prefix}-link1', {{ stops: [[T + 1.6, 0], [T + d * 0.66, 1]], ease: 'in-out-cubic' }});
+    gm.path.travel('#{prefix}-spark2', '#{prefix}-link2', {{ stops: [[T + 1.9, 0], [T + d * 0.7, 1]], ease: 'in-out-cubic' }});
     tl.to('#{prefix}-center', {{ scale: 1.07, duration: 1.1, repeat: -1, yoyo: true, ease: 'sine.inOut' }}, T + 1.2);
-    write(tl, '#{prefix}-focus', T + d * 0.68, 0.55);
 """
     else:
         body = f"""
@@ -690,20 +726,21 @@ def _scene_script(index: int, scene: dict[str, Any]) -> str:
     [0, 1, 2, 3, 4, 5, 6].forEach(i => draw(tl, `#{prefix}-burst${{i}}`, T + 1.1 + i * 0.08, 0.35));
     tl.fromTo('#{prefix}-person', {{ x: -90, opacity: 0 }}, {{ x: 0, opacity: 1, duration: 0.9, ease: 'expo.out' }}, T + 1.0);
     tl.to('#{prefix}-arm', {{ rotate: -35, duration: 0.35, repeat: 3, yoyo: true, ease: 'sine.inOut' }}, T + 2.0);
-    write(tl, '#{prefix}-focus', T + 1.7, 0.65);
+    draw(tl, '#{prefix}-answer-box', T + 1.7, 0.8);
+    write(tl, '#{prefix}-focus', T + 1.9, 0.65);
     tl.to('#{prefix}-result', {{ scale: 1.05, duration: d * 0.4, ease: 'sine.inOut' }}, T + 1.8);
 """
 
     return f"""
   (() => {{
-    const T = {t0:.3f};
+    const T = 0.0;
     const d = {duration:.3f};
     const tl = gm.timeline('#{prefix}');
-    gm.camera('#{prefix}', {{ safe: {{ top: 230, bottom: 420 }} }})
+    gm.camera('#{prefix}', {{ safe: {{ top: 150, bottom: 330 }} }})
       .shot(T, {{ center: '#{prefix}', zoom: 1, duration: 0.4 }})
-      .shot(T + d * 0.12, {{ center: '#{prefix}', zoom: 1.05, offset: [70, 45], duration: 2.4, ease: 'in-out-sine' }})
-      .shot(T + d * 0.45, {{ center: '#{prefix}', zoom: 1.08, offset: [-35, -28], duration: 2.4, ease: 'in-out-sine' }})
-      .shot(T + d * 0.72, {{ center: '#{prefix}', zoom: 1.06, offset: [25, 35], duration: 2.5, ease: 'in-out-sine' }});
+      .shot(T + d * 0.12, {{ center: '#{prefix}', zoom: 1.05, offset: [60, 40], duration: 2.4, ease: 'in-out-sine' }})
+      .shot(T + d * 0.45, {{ center: '#{prefix}', zoom: 1.08, offset: [-30, -24], duration: 2.4, ease: 'in-out-sine' }})
+      .shot(T + d * 0.72, {{ center: '#{prefix}', zoom: 1.06, offset: [22, 30], duration: 2.5, ease: 'in-out-sine' }});
     write(tl, '#{prefix}-caption', T + 0.8, 0.6);
     gm.to('#{prefix}-halo', {{ scale: 1.12, x: 28, y: -22, duration: 2.6, repeat: -1, yoyo: true, ease: 'sine.inOut', delay: T + 0.2 }});
 {body}
@@ -748,12 +785,8 @@ def render_composition(
         sections.append(
             f"""
     <section class="scene" id="{prefix}" data-duration="{clip_duration:.3f}">
-      <div class="header" data-check="crop-ok safe-ok">
-        <div class="kicker">SCIENCE SHORT · {index}/{total}</div>
-        <div class="topic">{_esc(content['topic'])}</div>
-      </div>
       <div class="stage"><div class="hero-halo" id="{prefix}-halo"></div>{_visual_html(scene['visual_kind'], scene, prefix)}</div>
-      <p class="caption" id="{prefix}-caption">{_highlighted_label(scene['label'], scene['visual_focus'])}</p>
+      <p class="caption" id="{prefix}-caption" data-check="safe-ok">{_highlighted_label(scene['label'], scene['visual_focus'])}</p>
       <audio src="{_esc(audio_src)}" data-start="{audio_start:.3f}" data-duration="{float(scene['duration']):.3f}" data-volume="1"></audio>
     </section>
             """.strip()

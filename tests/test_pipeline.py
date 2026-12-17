@@ -85,6 +85,22 @@ class ContentTests(unittest.TestCase):
         self.assertEqual(content["scenes"][0]["visual_focus"], "Water freezes")
         self.assertEqual(len(content["scenes"][1]["visual_steps"]), 3)
 
+    def test_tts_text_defaults_to_narration(self):
+        content = viralforge.normalize_content(
+            VALID_CONTENT, viralforge.load_config(ROOT / "config.json")
+        )
+        for scene in content["scenes"]:
+            self.assertEqual(scene["tts_text"], scene["narration"])
+
+    def test_tts_text_can_respell_pronunciation(self):
+        scenes = [dict(scene) for scene in VALID_CONTENT["scenes"]]
+        scenes[0]["tts_text"] = "Why does D N A twist like a ladder?"
+        content = viralforge.normalize_content(
+            dict(VALID_CONTENT, scenes=scenes),
+            viralforge.load_config(ROOT / "config.json"),
+        )
+        self.assertEqual(content["scenes"][0]["tts_text"], "Why does D N A twist like a ladder?")
+
     def test_explicit_visual_fields_are_kept(self):
         scenes = [dict(scene) for scene in VALID_CONTENT["scenes"]]
         scenes[2].update(
@@ -147,7 +163,10 @@ class CompositionTests(unittest.TestCase):
         self.assertIn('data-duration="12.400"', html)
         self.assertIn('data-start="0.400"', html)
         self.assertIn('src="audio/scene_01.mp3"', html)
-        self.assertIn("Why ice floats", html)
+        self.assertIn("Why Ice Floats: The Weird Science", html)
+        self.assertNotIn("SCIENCE SHORT", html)
+        self.assertNotIn('class="kicker"', html)
+        self.assertIn('id="s2-arrow0"', html)
         self.assertIn("gm.timeline('#s1')", html)
         self.assertIn("gm.camera('#s1'", html)
         self.assertIn('id="s1-halo"', html)

@@ -40,34 +40,6 @@
     overflow: hidden;
   }
 
-  .header {
-    position: absolute;
-    left: 62px;
-    right: 62px;
-    top: 240px;
-    z-index: 2;
-  }
-
-  .kicker {
-    font-family: Inter, system-ui, sans-serif;
-    font-size: 36px;
-    font-weight: 850;
-    letter-spacing: .13em;
-    text-transform: uppercase;
-    color: var(--blue);
-    line-height: 1.1;
-  }
-
-  .topic {
-    margin-top: 12px;
-    font-family: Inter, system-ui, sans-serif;
-    font-size: 38px;
-    font-weight: 650;
-    color: var(--muted);
-    line-height: 1.15;
-    max-width: 900px;
-  }
-
   .stage {
     position: absolute;
     inset: 0;
@@ -100,7 +72,7 @@
     position: absolute;
     left: 62px;
     right: 62px;
-    bottom: 430px;
+    bottom: 320px;
     margin: 0;
     z-index: 2;
     font-family: var(--hand);
@@ -149,6 +121,10 @@
   .link { stroke-width: 9; }
   .divider { stroke-width: 7; stroke-dasharray: 22 20; }
   .pulse-line { stroke-width: 12; }
+  .chain { stroke-width: 8; stroke-dasharray: 20 16; }
+  .wave { stroke-width: 12; }
+  .push, .pointer, .arrow-head { stroke-width: 12; }
+  .arrival { stroke-width: 14; }
   .burst { stroke: var(--orange); stroke-width: 10; }
 
   .question {
@@ -174,6 +150,10 @@
     font-weight: 700;
   }
 
+  .callout, .answer { stroke-width: 9; }
+  .callout-fill, .answer-fill { opacity: .22; }
+  .tag { fill: var(--blue); stroke: none; font-family: Inter, system-ui, sans-serif; font-weight: 800; letter-spacing: .08em; }
+  .step-num { fill: var(--ink); stroke: none; font-family: Inter, system-ui, sans-serif; font-weight: 850; }
   .person-head { stroke-width: 8; }
   .person-line { stroke-width: 9; }
 
